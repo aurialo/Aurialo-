@@ -926,10 +926,63 @@ function editProd(rec) {
   const upd = () => { $("#nm-prev").textContent = nombreCreativo({ angulo: frm.elements.angulo.value, ident: frm.elements.ident.value, producto: frm.elements.producto.value }); };
   frm.addEventListener("input", upd); frm.addEventListener("change", upd); upd();
 }
+
+/* ----- Lanzamientos detectados en Meta y conclusiones (automático) ----- */
+const nrm = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function lanzamientos(diasAtras = 42) {
+  const desde = new Date(Date.now() - diasAtras * 864e5).toISOString().slice(0, 10);
+  return db.creativos.filter(r => r.fechaLanz && r.fechaLanz >= desde).map(r => ({ r, k: m(r) }));
+}
+function autoLanzados() {   // pasa a «Lanzado» lo del pipeline que ya aparece en Meta
+  if (EQ) return;
+  const ads = db.creativos.filter(r => r.fechaLanz);
+  db.produccion.filter(p => ["Guion", "Producción", "Listo"].includes(p.estado) && p.angulo).forEach(p => {
+    const a = nrm(p.angulo), creado = (p._upd || p.fechaPrev || "").slice(0, 10);
+    const hit = ads.find(r => (!p.producto || !r.producto || r.producto === p.producto) && a.length > 3 && (nrm(r.nombre).includes(a) || nrm(r.angulo) === a) && (!creado || r.fechaLanz >= creado.slice(0, 10) || r.fechaLanz >= (p.fechaPrev || "")));
+    if (hit) { p.estado = "Lanzado"; p.fechaLanz = hit.fechaLanz; p.metaId = hit.id; p.autoLanzado = true; save("produccion", p); }
+  });
+}
+function lanzamientosView() {
+  autoLanzados();
+  const L = lanzamientos();
+  if (!L.length) return `<div class="card empty">Aún no hay anuncios nuevos detectados en Meta en las últimas semanas. Se leen solos lunes, miércoles y viernes.</div>`;
+  const dias = [...new Set(L.map(x => x.r.fechaLanz))].sort().reverse();
+  const VC = { Ganador: "ok", Prometedor: "ok", Vigilar: "warn", "En test": "info", "Sin datos": "", "No relanzar": "bad" };
+  const resumen = l => { const c = v => l.filter(x => x.k.veredicto === v).length; const g = l.reduce((t, x) => t + x.k.gasto, 0), cp = l.reduce((t, x) => t + x.k.compras, 0);
+    return `${l.length} probado${l.length > 1 ? "s" : ""} · ${eur(g)} · ${cp} compras${c("Ganador") + c("Prometedor") ? ` · <b style="color:var(--ok)">${c("Ganador") + c("Prometedor")} funcionan</b>` : ""}${c("No relanzar") ? ` · <b style="color:var(--bad)">${c("No relanzar")} no funcionan</b>` : ""}${c("En test") ? ` · ${c("En test")} en test` : ""}`; };
+  // conclusiones: por formato y por ángulo, de lo lanzado en 42 días
+  const grupo = (key) => { const G = new Map(); L.filter(x => x.k.veredicto !== "En test").forEach(x => { const k = (x.r[key] || "Sin indicar") + "|" + (x.r.producto || ""); const o = G.get(k) || { nom: x.r[key] || "Sin indicar", prod: x.r.producto, n: 0, ok: 0, mal: 0, g: 0, c: 0, ing: 0 };
+      o.n++; if (["Ganador", "Prometedor"].includes(x.k.veredicto)) o.ok++; if (x.k.veredicto === "No relanzar") o.mal++; o.g += x.k.gasto; o.c += x.k.compras; o.ing += x.k.ingresos; G.set(k, o); });
+    return [...G.values()].map(o => ({ ...o, roas: o.g ? o.ing / o.g : null, cpa: o.c ? o.g / o.c : null, tasa: o.n ? o.ok / o.n : 0 })); };
+  const P = code => C.productos.find(q => q.code === code) || {};
+  const conclusiones = [];
+  const porProd = [...new Set(L.map(x => x.r.producto).filter(Boolean))];
+  porProd.forEach(code => {
+    const fm = grupo("formato").filter(o => o.prod === code && o.n >= 2).sort((a, b) => b.tasa - a.tasa || (b.roas || 0) - (a.roas || 0));
+    const an = grupo("angulo").filter(o => o.prod === code).sort((a, b) => (b.roas || 0) - (a.roas || 0));
+    const best = an.find(o => o.c >= 3 && (!P(code).cpaMax || o.cpa <= P(code).cpaMax)), worst = an.filter(o => o.mal && !o.ok).sort((a, b) => b.g - a.g)[0];
+    const l = L.filter(x => x.r.producto === code), ok = l.filter(x => ["Ganador", "Prometedor"].includes(x.k.veredicto)).length, dec = l.filter(x => x.k.veredicto !== "En test").length;
+    const lin = [];
+    if (dec) lin.push(`Tasa de acierto: <b>${ok} de ${dec}</b> creativos con datos funcionan (${Math.round(ok / dec * 100)} %).`);
+    if (fm.length) lin.push(`Formato que mejor funciona: <b>${esc(fm[0].nom)}</b> (${fm[0].ok}/${fm[0].n} funcionan, ROAS ${x2(fm[0].roas)})${fm.length > 1 && fm[fm.length - 1].tasa < fm[0].tasa ? `; el que peor: ${esc(fm[fm.length - 1].nom)} (${fm[fm.length - 1].ok}/${fm[fm.length - 1].n})` : ""}.`);
+    if (best) lin.push(`Ángulo nuevo que mejor rinde: <b>«${esc(best.nom)}»</b> · ${best.c} compras · CPA ${eur(best.cpa)} · ROAS ${x2(best.roas)} → iterar con más hooks.`);
+    if (worst) lin.push(`No repetir: «${esc(worst.nom)}» (${eur(worst.g)} sin resultado suficiente).`);
+    const enTest = l.filter(x => x.k.veredicto === "En test").length; if (enTest) lin.push(`${enTest} en test todavía: decidir cuando lleven 3 días.`);
+    if (lin.length) conclusiones.push(`<div class="hbox info" style="margin-bottom:10px"><div class="hbox-t">${esc(prodName(code))}<span>${l.length} lanzados</span></div><ul>${lin.map(t => `<li>${t}</li>`).join("")}</ul></div>`);
+  });
+  return `<div class="card"><h3 style="margin:0 0 8px">🧠 Conclusiones de lo que vamos probando <span class="hint">· últimas 6 semanas · se actualiza solo con Meta</span></h3>${conclusiones.join("") || `<div class="hint">Todavía no hay datos suficientes.</div>`}</div>
+  ${dias.map(d => { const l = L.filter(x => x.r.fechaLanz === d).sort((a, b) => b.k.gasto - a.k.gasto); const wd = new Date(d + "T00:00:00").getDay();
+    return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><h3 style="margin:0">🚀 ${new Date(d + "T00:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })}${[2, 4].includes(wd) ? "" : ` <span class="hint">(fuera de martes/jueves)</span>`}</h3><span class="hint">${resumen(l)}</span></div>
+      <table class="tconj" style="margin-top:8px"><thead><tr><th>Creativo</th><th class="hm">Ángulo · formato</th><th class="num">Gasto</th><th class="num">Compras</th><th class="num">CPA</th><th class="num">ROAS</th><th>Estado</th></tr></thead><tbody>
+      ${l.map(x => `<tr><td>${esc(x.r.nombre)}<div class="hint sm-only">${esc(prodName(x.r.producto))}</div></td><td class="hm">${esc(prodName(x.r.producto))}<div class="hint">${esc(x.r.angulo || "")}${x.r.formato ? " · " + esc(x.r.formato) : ""}</div></td>
+        <td class="num">${eur(x.k.gasto)}</td><td class="num">${x.k.compras}</td><td class="num">${x.k.cpa != null ? eur(x.k.cpa) : "—"}</td><td class="num">${x2(x.k.roas)}</td><td>${vpill(x.k.veredicto)}</td></tr>`).join("")}</tbody></table></div>`; }).join("")}`;
+}
+
 views.creativo = () => {
-  const [tab, tabsHtml] = tabs("creativo", [["pipeline", "Pipeline"], ["reglas", "Reglas creativas"], ["validados", "Ángulos validados"]]);
+  const [tab, tabsHtml] = tabs("creativo", [["lanz", "🚀 Lanzamientos y conclusiones"], ["pipeline", "Pipeline"], ["reglas", "Reglas creativas"], ["validados", "Ángulos validados"]]);
   let body = "";
-  if (tab === "pipeline") {
+  if (tab === "lanz") body = lanzamientosView();
+  else if (tab === "pipeline") {
     const f = ui.filters.creativo || (ui.filters.creativo = { prod: "" });
     const items = db.produccion.filter(p => !f.prod || p.producto === f.prod);
     body = `<div class="toolbar"><select id="fc-prod">${prodOpts("Todos los productos").map(([v, l]) => `<option value="${v}" ${v === f.prod ? "selected" : ""}>${l}</option>`).join("")}</select>
@@ -953,7 +1006,7 @@ views.creativo = () => {
       { k: "hook", label: "Hook", num: 1, v: x => x.k.hook, h: x => pct(x.k.hook) }, { k: "v", label: "Estado", h: x => vpill(x.k.veredicto) },
       { k: "a", label: "", h: x => `<button class="btn sm" data-iter="${x.r.id}">Iterar</button>` }], gan, "Todavía no hay ganadores");
   }
-  return `<h1>Director creativo</h1><div class="sub">De la idea al anuncio publicado. Al lanzar, el creativo pasa a Meta Ads con su nombre estándar.</div>${tabsHtml}${body}`;
+  return `<h1>Director creativo</h1><div class="sub">De la idea al anuncio publicado. Detecta solo lo que se lanza en Meta (martes y jueves) y saca conclusiones de lo que vamos probando.</div>${tabsHtml}${body}`;
 };
 views.creativo.bind = () => {
   const s = $("#fc-prod"); if (s) s.onchange = e => { ui.filters.creativo.prod = e.target.value; render(); };

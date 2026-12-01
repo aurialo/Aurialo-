@@ -105,3 +105,7 @@ El agente «Sheet contable → CRM» ejecuta `scripts/beeping_sheet_sync.py <ID>
 ## 🧠 Cerebro Meta (propuestas para aprobar)
 
 Agente «Cerebro Meta» (lunes, miércoles y viernes 8:52, después de los informes): `scripts/cerebro_contexto.py` junta por producto nuestros creativos y su rendimiento por ángulo y formato, las recomendaciones de Analíticas, lo que hace la competencia, lo que ya está en producción, las propuestas previas (aprobadas y descartadas, con motivo) y el stock. El agente propone acciones concretas (iterar, nuevo ángulo, nuevo formato, escalar, pausar, oferta, landing) con hooks, guion y KPI, y `scripts/propuestas_sync.py` las guarda en `crm:propuestas:*`. En la pestaña **🧠 Cerebro Meta** Cristian aprueba (creativos → Director creativo en «Idea»; resto → Tareas privadas) o descarta con motivo, del que el cerebro aprende. No toca nada en Meta.
+
+## 🚀 Director creativo → Lanzamientos y conclusiones (automático)
+
+Pestaña por defecto del Director creativo. Detecta sola los anuncios nuevos de Meta (fecha de creación, normalmente martes y jueves) con los datos que vuelca Analíticas Meta Ads, los agrupa por día de lanzamiento con su gasto, compras, CPA, ROAS y veredicto, y saca conclusiones por producto de las últimas 6 semanas: tasa de acierto, formato que mejor y peor funciona, ángulo nuevo que mejor rinde (para iterar) y qué no repetir. Lo que está en el pipeline (Guion, Producción o Listo) y aparece ya en Meta pasa solo a «Lanzado»: no hace falta marcarlo a mano.
