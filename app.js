@@ -665,13 +665,27 @@ function propCard(p) {
       : `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center"><span class="hint">ℹ️ Solo para tu información: los conjuntos y presupuestos los gestionas tú en Meta.</span><button class="btn sm sec" data-pvista="${p.id}">Entendido</button></div>`)
       : `<div class="hint" style="margin-top:8px">${p.estado === "Aprobada" ? `✔ Aprobada ${p.aprobadaEn ? fdate(p.aprobadaEn.slice(0, 10)) : ""} → ${p.destino || ""}` : p.estado === "Vista" ? "ℹ️ Vista" : `✖ Descartada${p.motivoDescarte ? `: ${esc(p.motivoDescarte)}` : ""}`}</div>`}</div>`;
 }
-async function aprobarProp(p) {   // aprobar = encargo al Director creativo (no toca Meta)
+function aprobarProp(p) {   // aprobar = encargo al Director creativo: pregunta con qué avatar y se pone a producir (no toca Meta)
   if (!CREATIVAS.includes(p.tipo)) return;
-  const notas = [p.que && "Qué hacer: " + p.que, p.porque && "Por qué: " + p.porque, p.kpi && "Objetivo: " + p.kpi].filter(Boolean).join("\n\n");
-  const r = await save("produccion", { producto: p.producto, angulo: p.angulo || p.titulo, ident: p.ident || "Var1", formato: p.formato || "", estado: "Idea", fechaPrev: nextLaunch(),
-    responsable: "Cristian", hook: (p.hooks || []).join("\n"), guion: p.guion || "", notas, propuestaId: p.id, origen: "Cerebro Meta" });
-  p.destino = "Director creativo (Idea)"; p.prodId = r.id; p.estado = "Aprobada"; p.aprobadaEn = new Date().toISOString();
-  await save("propuestas", p); toast("✔ Enviado al Director creativo"); render();
+  const AV = ((db.sistema.find(x => x.id === "avatares") || {}).lista || []);
+  const usados = ((db.sistema.find(x => x.id === "avatar_producto") || {}).mapa || {})[p.producto] || [];
+  const ordenados = [...AV].sort((a, b) => (usados.indexOf(b.groupId) > -1) - (usados.indexOf(a.groupId) > -1) || (/meno|drenaje|glp/i.test(b.nombre) && b.nombre.toUpperCase().includes(p.producto.slice(0, 4))) - (/meno|drenaje|glp/i.test(a.nombre) && a.nombre.toUpperCase().includes(p.producto.slice(0, 4))));
+  const opts = [...ordenados.map(a => [a.groupId, a.nombre + (usados.includes(a.groupId) ? "  · usado en este producto" : "")]), ["", "Sin avatar: solo guion y copy (lo produzco yo)"]];
+  const nH = Math.max(1, Math.min(3, (p.hooks || []).length || 1));
+  openForm(`🎬 Director creativo · ¿con qué avatar hacemos «${p.titulo.slice(0, 50)}»?`, [
+    { k: "avatarGroupId", label: `Avatar para ${prodName(p.producto)}`, type: "select", opts, full: 1, hint: "Lista de tus avatares de HeyGen. El Director genera un vídeo por hook con este avatar." },
+    { k: "variaciones", label: "Nº de vídeos (uno por hook)", type: "select", opts: ["1", "2", "3"].slice(0, Math.max(nH, 1)), def: String(nH) },
+    { k: "indicaciones", label: "Indicaciones para el Director (opcional)", type: "textarea", full: 1, ph: "Tono, duración, qué evitar…" }], { variaciones: String(nH) },
+    async r => {
+      const av = AV.find(a => a.groupId === r.avatarGroupId);
+      const notas = [p.que && "Qué hacer: " + p.que, p.porque && "Por qué: " + p.porque, p.kpi && "Objetivo: " + p.kpi, r.indicaciones && "Indicaciones de Cristian: " + r.indicaciones].filter(Boolean).join("\n\n");
+      const it = await save("produccion", { producto: p.producto, angulo: p.angulo || p.titulo, ident: p.ident || "Var1", formato: p.formato || "", estado: "Idea", fechaPrev: nextLaunch(),
+        responsable: "Director creativo", hook: (p.hooks || []).join("\n"), hooks: p.hooks || [], guion: p.guion || "", notas, propuestaId: p.id, origen: "Cerebro Meta",
+        encargo: "Pendiente", avatarGroupId: r.avatarGroupId || "", avatarNombre: av ? av.nombre : "", vozId: av ? av.voz : "", variaciones: Number(r.variaciones || 1), indicaciones: r.indicaciones || "" });
+      if (r.avatarGroupId) { const M = db.sistema.find(x => x.id === "avatar_producto") || { id: "avatar_producto", mapa: {} }; M.mapa = M.mapa || {}; M.mapa[p.producto] = [r.avatarGroupId, ...(M.mapa[p.producto] || []).filter(x => x !== r.avatarGroupId)].slice(0, 5); await save("sistema", M); }
+      p.destino = `Director creativo${av ? " · " + av.nombre : ""}`; p.prodId = it.id; p.estado = "Aprobada"; p.aprobadaEn = new Date().toISOString();
+      await save("propuestas", p); toast("✔ Encargado al Director creativo"); render();
+    });
 }
 views.cerebro = () => {
   const B = db.sistema.find(x => x.id === "cerebro");
@@ -984,6 +998,8 @@ views.creativo = () => {
     <div class="kanban">${ESTADOS_PROD.map((e, i) => { const list = items.filter(p => (p.estado || "Idea") === e);
       return `<div class="col"><h4>${e}<span>${list.length}</span></h4>${list.map(p => `<div class="kc"><div class="t">${esc(nombreCreativo(p))}</div>
         <div class="m">${esc(p.formato || "")} · ${esc(p.herramienta || "")}${p.fechaPrev ? " · " + fdate(p.fechaPrev) : ""}${p.responsable ? " · " + esc(p.responsable) : ""}</div>
+        ${p.encargo ? `<div class="hint" style="margin:3px 0">${{ Pendiente: "🤖 En cola del Director", Produciendo: "🎬 El Director lo está produciendo", Hecho: "✅ Producido por el Director", Error: "⚠️ " + esc(p.error || "Error al producir") }[p.encargo] || ""}${p.avatarNombre ? " · " + esc(p.avatarNombre) : ""}</div>` : ""}
+        ${(p.videos || []).length ? `<div style="margin:3px 0">${p.videos.map((v, i) => `<a class="btn sm sec" href="${esc(v.url || v.pagina || "#")}" target="_blank" rel="noopener" title="${esc(v.hook || "")}">▶ ${esc(v.nombre || "Vídeo " + (i + 1))}</a>`).join(" ")}</div>` : ""}
         ${p.hook ? `<div>🎣 ${esc(p.hook.slice(0, 90))}</div>` : ""}
         <div class="a">${i > 0 ? `<button class="btn sm sec" data-mv="${p.id}" data-d="-1">←</button>` : ""}${i < 5 ? `<button class="btn sm sec" data-mv="${p.id}" data-d="1">→</button>` : ""}
         ${e === "Listo" ? `<button class="btn sm" data-launch="${p.id}">🚀 Lanzar</button>` : ""}

@@ -109,3 +109,7 @@ Agente «Cerebro Meta» (lunes, miércoles y viernes 8:52, después de los infor
 ## 🚀 Director creativo → Lanzamientos y conclusiones (automático)
 
 Pestaña por defecto del Director creativo. Detecta sola los anuncios nuevos de Meta (fecha de creación, normalmente martes y jueves) con los datos que vuelca Analíticas Meta Ads, los agrupa por día de lanzamiento con su gasto, compras, CPA, ROAS y veredicto, y saca conclusiones por producto de las últimas 6 semanas: tasa de acierto, formato que mejor y peor funciona, ángulo nuevo que mejor rinde (para iterar) y qué no repetir. Lo que está en el pipeline (Guion, Producción o Listo) y aparece ya en Meta pasa solo a «Lanzado»: no hace falta marcarlo a mano.
+
+## 🎬 Agente «Director creativo» (producción de lo aprobado)
+
+Al aprobar una propuesta en 🧠 Cerebro Meta, la app pregunta con qué avatar de HeyGen hacerla (lista en `crm:sistema:avatares`, recuerda los usados por producto) y cuántos vídeos (uno por hook). Crea el encargo en el pipeline (fase Idea, `encargo: "Pendiente"`). El agente «Director creativo» recoge los encargos (`scripts/director_sync.py pendientes`), escribe el guion final por hook respetando las reglas creativas, genera los vídeos 9:16 en HeyGen con el avatar elegido, guarda los enlaces, el copy y el titular (`director_sync.py guardar`) y deja el encargo en «Listo» para que Cristian lo suba a Meta. Sin avatar: solo guion y copy (fase «Guion»).
