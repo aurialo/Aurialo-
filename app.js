@@ -646,7 +646,7 @@ views.stock.bind = async () => {
 
 /* ----- Cerebro Meta: propuestas para aprobar (solo Cristian) ----- */
 const TIPO_PROP = { "Iterar": "🔁", "Nuevo ángulo": "💡", "Nuevo formato": "🎬", "Escalar": "🚀", "Pausar": "⛔", "Oferta": "🏷️", "Landing": "🛒" };
-const CREATIVAS = ["Iterar", "Nuevo ángulo", "Nuevo formato"];
+const CREATIVAS = ["Iterar", "Nuevo ángulo", "Nuevo formato", "Landing"];   // se aprueban → Director creativo; el resto (escalar, pausar, oferta) es solo informativo
 const propPend = () => EQ ? [] : db.propuestas.filter(p => p.estado === "Pendiente");
 function propCard(p) {
   const pr = { Alta: "bad", Media: "warn", Baja: "info" }[p.prioridad] || "";
@@ -660,34 +660,28 @@ function propCard(p) {
     ${p.angulo || p.formato ? `<div class="hint">Creativo: <code>${esc(nombreCreativo({ angulo: p.angulo, ident: p.ident, producto: p.producto }))}</code>${p.formato ? ` · ${esc(p.formato)}` : ""}</div>` : ""}
     ${p.guion ? `<details style="margin-top:4px"><summary class="hint">Guion</summary><div style="white-space:pre-wrap;font-size:13px">${esc(p.guion)}</div></details>` : ""}
     ${p.kpi ? `<div class="hint" style="margin-top:4px">🎯 ${esc(p.kpi)}</div>` : ""}
-    ${p.estado === "Pendiente" ? `<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn" data-papr="${p.id}">✔ Aprobar</button><button class="btn sec" data-pedit="${p.id}">✏️ Ajustar</button><button class="btn danger" data-pdesc="${p.id}">✖ Descartar</button></div>`
-      : `<div class="hint" style="margin-top:8px">${p.estado === "Aprobada" ? `✔ Aprobada ${p.aprobadaEn ? fdate(p.aprobadaEn.slice(0, 10)) : ""} → ${p.destino || ""}` : `✖ Descartada${p.motivoDescarte ? `: ${esc(p.motivoDescarte)}` : ""}`}</div>`}</div>`;
+    ${p.estado === "Pendiente" ? (CREATIVAS.includes(p.tipo)
+      ? `<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn" data-papr="${p.id}">✔ Aprobar → Director creativo</button><button class="btn sec" data-pedit="${p.id}">✏️ Ajustar</button><button class="btn danger" data-pdesc="${p.id}">✖ Descartar</button></div>`
+      : `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center"><span class="hint">ℹ️ Solo para tu información: los conjuntos y presupuestos los gestionas tú en Meta.</span><button class="btn sm sec" data-pvista="${p.id}">Entendido</button></div>`)
+      : `<div class="hint" style="margin-top:8px">${p.estado === "Aprobada" ? `✔ Aprobada ${p.aprobadaEn ? fdate(p.aprobadaEn.slice(0, 10)) : ""} → ${p.destino || ""}` : p.estado === "Vista" ? "ℹ️ Vista" : `✖ Descartada${p.motivoDescarte ? `: ${esc(p.motivoDescarte)}` : ""}`}</div>`}</div>`;
 }
-async function aprobarProp(p) {
-  const finde = [5, 6, 0].includes(new Date().getDay());
-  const lunes = () => { const d = new Date(); do d.setDate(d.getDate() + 1); while (d.getDay() !== 1); return d.toISOString().slice(0, 10); };
+async function aprobarProp(p) {   // aprobar = encargo al Director creativo (no toca Meta)
+  if (!CREATIVAS.includes(p.tipo)) return;
   const notas = [p.que && "Qué hacer: " + p.que, p.porque && "Por qué: " + p.porque, p.kpi && "Objetivo: " + p.kpi].filter(Boolean).join("\n\n");
-  if (CREATIVAS.includes(p.tipo)) {
-    const r = await save("produccion", { producto: p.producto, angulo: p.angulo || p.titulo, ident: p.ident || "Var1", formato: p.formato || "", estado: "Idea", fechaPrev: nextLaunch(),
-      responsable: "Cristian", hook: (p.hooks || []).join("\n"), guion: p.guion || "", notas, propuestaId: p.id });
-    p.destino = "Director creativo (Idea)"; p.prodId = r.id;
-  } else {
-    const r = await save("tareas", { titulo: `${TIPO_PROP[p.tipo] || ""} ${p.titulo}`.trim(), responsable: "Cristian", prioridad: p.prioridad || "Media", estado: "Pendiente",
-      fecha: ["Escalar", "Pausar"].includes(p.tipo) && finde ? lunes() : today(), notas, privada: true, propuestaId: p.id });
-    p.destino = "Tareas"; p.tareaId = r.id;
-  }
-  p.estado = "Aprobada"; p.aprobadaEn = new Date().toISOString();
-  await save("propuestas", p); toast(`✔ Aprobada → ${p.destino}`); render();
+  const r = await save("produccion", { producto: p.producto, angulo: p.angulo || p.titulo, ident: p.ident || "Var1", formato: p.formato || "", estado: "Idea", fechaPrev: nextLaunch(),
+    responsable: "Cristian", hook: (p.hooks || []).join("\n"), guion: p.guion || "", notas, propuestaId: p.id, origen: "Cerebro Meta" });
+  p.destino = "Director creativo (Idea)"; p.prodId = r.id; p.estado = "Aprobada"; p.aprobadaEn = new Date().toISOString();
+  await save("propuestas", p); toast("✔ Enviado al Director creativo"); render();
 }
 views.cerebro = () => {
   const B = db.sistema.find(x => x.id === "cerebro");
-  const [tab, tabsHtml] = tabs("cerebro", [["pend", `Por aprobar (${propPend().length})`], ["apr", "Aprobadas"], ["desc", "Descartadas"]]);
+  const [tab, tabsHtml] = tabs("cerebro", [["pend", `Por aprobar (${propPend().length})`], ["apr", "Aprobadas"], ["desc", "Descartadas y vistas"]]);
   const f = ui.filters.cerebro || (ui.filters.cerebro = { prod: "" });
   const est = { pend: "Pendiente", apr: "Aprobada", desc: "Descartada" }[tab];
-  const L = db.propuestas.filter(p => p.estado === est && (!f.prod || p.producto === f.prod))
-    .sort((a, b) => est === "Pendiente" ? ({ Alta: 0, Media: 1, Baja: 2 }[a.prioridad] - { Alta: 0, Media: 1, Baja: 2 }[b.prioridad]) || b.fecha.localeCompare(a.fecha) : b.fecha.localeCompare(a.fecha));
+  const L = db.propuestas.filter(p => (p.estado === est || (est === "Descartada" && p.estado === "Vista")) && (!f.prod || p.producto === f.prod))
+    .sort((a, b) => est === "Pendiente" ? (CREATIVAS.includes(b.tipo) - CREATIVAS.includes(a.tipo)) || ({ Alta: 0, Media: 1, Baja: 2 }[a.prioridad] - { Alta: 0, Media: 1, Baja: 2 }[b.prioridad]) || b.fecha.localeCompare(a.fecha) : b.fecha.localeCompare(a.fecha));
   const prods = [...new Set(db.propuestas.map(p => p.producto))];
-  return `<h1>🧠 Cerebro Meta</h1><div class="sub">Cruza lo que funciona en nuestros anuncios con lo que hace la competencia y te propone qué probar, iterar, escalar o pausar en cada producto. Tú solo apruebas: los creativos van al Director creativo (fase Idea, con hooks y guion) y el resto a Tareas.</div>
+  return `<h1>🧠 Cerebro Meta</h1><div class="sub">Cruza lo que funciona en nuestros anuncios con lo que hace la competencia y te propone qué probar, iterar, escalar o pausar en cada producto. Lo que apruebas pasa al Director creativo (fase Idea, con hooks y guion) para crearlo; subirlo a Meta y montar los conjuntos lo haces tú. Lo de escalar o pausar sale solo como información.</div>
   ${B ? `<div class="card" style="border-left:4px solid var(--brand)"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Lectura del momento</h3><span class="hint">${new Date(B.fecha).toLocaleString("es-ES", { weekday: "long", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>
     ${B.resumen ? `<p style="margin:8px 0">${esc(B.resumen)}</p>` : ""}
     ${Object.keys(B.estrategia || {}).length ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">${Object.entries(B.estrategia).map(([k, v]) => `<div style="border:1px solid var(--line);border-radius:10px;padding:10px">${prodPill(k)}<div style="margin-top:6px;font-size:13px">${esc(v)}</div></div>`).join("")}</div>` : ""}</div>`
@@ -1344,6 +1338,7 @@ document.addEventListener("click", async e => {
   if (d.nedit) editNota(db.notas.find(x => x.id === d.nedit));
   if (d.nresp) responderNota(db.notas.find(x => x.id === d.nresp));
   if (d.ndel) armDelete(t, async () => { await remove("notas", d.ndel); render(); });
+  if (d.pvista) { const p = db.propuestas.find(x => x.id === d.pvista); if (p) { p.estado = "Vista"; p.vistaEn = new Date().toISOString(); await save("propuestas", p); render(); } }
   if (d.papr) { const p = db.propuestas.find(x => x.id === d.papr); if (p) await aprobarProp(p); }
   if (d.pdesc) { const p = db.propuestas.find(x => x.id === d.pdesc); if (p) openForm("Descartar propuesta", [{ k: "motivoDescarte", label: "¿Por qué? (opcional, el cerebro aprende de esto)", type: "textarea", full: 1 }], p,
     r => save("propuestas", { ...r, estado: "Descartada", descartadaEn: new Date().toISOString() })); }
