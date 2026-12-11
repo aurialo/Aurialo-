@@ -2,14 +2,16 @@
 """Nómina del equipo logístico de Aurialo (Florencia y Mayra) → CRM.
 
 Uso:
-    python3 scripts/nomina_sync.py horas.txt pedidos.txt [--dry-run]
+    python3 scripts/nomina_sync.py horas.xlsx pedidos.txt [--dry-run]
 
-horas.txt   = contenido del Sheet "Registro horas equipo logístico Aurialo" tal cual lo
-              devuelve el conector de Google Drive (también vale la exportación a texto).
+horas.xlsx  = el Sheet "Registro horas equipo logístico Aurialo" exportado a Excel (conector de
+              Google Drive, download_file_content). Se leen las filas diarias para sumar las horas
+              del periodo de nómina, que va del día 12 de un mes al 11 del siguiente.
+              (Un .txt con el texto del Sheet sigue valiendo, pero solo trae totales por mes natural.)
 pedidos.txt = contenido del Sheet "PEDIDOS E INCIDENCIAS" (pestaña Carritos recuperados).
 
 Reglas de pago (las mismas que muestra el CRM, ver config.js → nomina):
-  - 3 € por hora trabajada, se paga el día 12 del mes siguiente.
+  - 3 € por hora trabajada. Periodo de horas: del 12 de un mes al 11 del siguiente; se paga el día 12.
   - 0,50 € por carrito recuperado que acaba ENTREGADO (cuenta en el mes en que se ve entregado
     por primera vez), a partes iguales entre las dos.
   - Bonus sobre el beneficio neto del mes (Beeping): confirmación ≥ 80 % → 5 %, ≥ 88 % → 10 %;
@@ -29,6 +31,7 @@ EQUIPO = ["Florencia", "Mayra"]
 PRECIO_HORA = 3.0
 PRECIO_CARRITO = 0.5
 DIA_PAGO_HORAS = 12
+DIA_CORTE_HORAS = 12   # el periodo de horas empieza el día 12 y acaba el 11 del mes siguiente
 DIA_PAGO_BONUS = 25
 TRAMOS_CONF = [(0.88, 0.10), (0.80, 0.05)]
 TRAMOS_ENT = [(0.85, 0.10), (0.80, 0.05)]
@@ -88,6 +91,40 @@ def parse_horas(txt):
     return out
 
 
+def periodo_de(d):
+    """Periodo de horas (clave YYYY-MM del mes en que empieza): del día 12 al 11 del mes siguiente."""
+    if d.day >= DIA_CORTE_HORAS: return f"{d.year}-{d.month:02d}"
+    y, m = (d.year - 1, 12) if d.month == 1 else (d.year, d.month - 1)
+    return f"{y}-{m:02d}"
+
+
+def parse_horas_xlsx(path):
+    """Suma las filas diarias de cada pestaña «<Mes> <aa> <Persona>» por periodo 12→11."""
+    import openpyxl
+    from datetime import timedelta, time as dtime
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    out = {}
+    for ws in wb.worksheets:
+        filas = ws.iter_rows(values_only=True)
+        cab = next(filas, None)
+        m = re.match(r"Registro diario de (\w+),", str((cab or [None])[0] or ""))
+        if not m: continue
+        persona = m.group(1)
+        for r in filas:
+            if not r or not isinstance(r[0], datetime) or len(r) < 7: continue
+            h = r[6]
+            if isinstance(h, timedelta): h = h.total_seconds() / 3600
+            elif isinstance(h, dtime): h = h.hour + h.minute / 60 + h.second / 3600
+            elif isinstance(h, (int, float)): h = float(h) * 24 if h < 1 else float(h)   # fracción de día de Excel
+            else: continue
+            if h <= 0: continue
+            x = out.setdefault(periodo_de(r[0].date()), {}).setdefault(persona, {"horas": 0.0, "dias": 0})
+            x["horas"] += h; x["dias"] += 1
+    for per in out.values():
+        for x in per.values(): x["horas"] = round(x["horas"], 4)
+    return out
+
+
 def parse_carritos(txt):
     """[(carrito, pedido, entregado)] de la pestaña Carritos recuperados."""
     i = txt.find("Carritos recuperados")
@@ -133,7 +170,7 @@ def mes_siguiente(mes, dia):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     dry = "--dry-run" in sys.argv
-    horas = parse_horas(open(args[0], encoding="utf-8").read())
+    horas = parse_horas_xlsx(args[0]) if args[0].lower().endswith(".xlsx") else parse_horas(open(args[0], encoding="utf-8").read())
     carritos = parse_carritos(open(args[1], encoding="utf-8").read()) if len(args) > 1 else []
     hoy = datetime.now(ZoneInfo("Europe/Madrid")).date()
     prev = get("crm:sistema:nomina") or {}
@@ -167,13 +204,17 @@ def main():
                       "pctConf": pc, "pctEnt": pe, "bote": round(bote, 2),
                       "provisional": hoy < date.fromisoformat(mes_siguiente(mes, DIA_PAGO_BONUS)),
                       "enCurso": hoy < fin,
+                      "periodoHoras": {"desde": f"{mes}-{DIA_CORTE_HORAS:02d}", "hasta": mes_siguiente(mes, DIA_CORTE_HORAS - 1)},
+                      "horasEnCurso": hoy <= date.fromisoformat(mes_siguiente(mes, DIA_CORTE_HORAS - 1)),
                       "pagoHorasFecha": mes_siguiente(mes, DIA_PAGO_HORAS), "pagoBonusFecha": mes_siguiente(mes, DIA_PAGO_BONUS)}
         # Pagos en Gastos (no se tocan si ya están marcados como pagados)
         y, mm = map(int, mes.split("-"))
         etiqueta = f"{NOMBRE_MES[mm]} {y}"
+        y2, m2 = (y + 1, 1) if mm == 12 else (y, mm + 1)
+        etq_h = f"{DIA_CORTE_HORAS} {NOMBRE_MES[mm][:3]}–{DIA_CORTE_HORAS - 1} {NOMBRE_MES[m2][:3]} {y2}"
         tot_h = round(sum(x["pagoHoras"] for x in per.values()), 2)
         tot_b = round(sum(x["carritos"] + x["bonus"] for x in per.values()), 2)
-        pagos = [(f"nomina_horas_{mes}_{p}", f"{p} · horas {etiqueta}", meses[mes]["pagoHorasFecha"], per[p]["pagoHoras"],
+        pagos = [(f"nomina_horas_{mes}_{p}", f"{p} · horas {etq_h}", meses[mes]["pagoHorasFecha"], per[p]["pagoHoras"],
                   f"{int(per[p]['horas'])}:{round(per[p]['horas'] % 1 * 60):02d} h × {PRECIO_HORA:.2f} €") for p in EQUIPO]
         pagos.append((f"nomina_bonus_{mes}", f"Equipo logístico · bonus y carritos {etiqueta}", meses[mes]["pagoBonusFecha"], tot_b,
              " · ".join(f"{p} {per[p]['carritos'] + per[p]['bonus']:.2f} €" for p in EQUIPO) + f" · {n_carr} carritos entregados · bonus {int((pc + pe) * 100)} % del neto ({b['beneficio']:.2f} €) · confirmación "
@@ -194,7 +235,7 @@ def main():
     valor = {"id": "nomina", "fecha": datetime.now(timezone.utc).isoformat(), "carritos": mapa, "meses": meses,
              "beepingHasta": filas[-1]["fecha"] if filas else None, "beepingFecha": snap.get("fecha"),
              "reglas": {"precioHora": PRECIO_HORA, "precioCarrito": PRECIO_CARRITO, "diaPagoHoras": DIA_PAGO_HORAS,
-                        "diaPagoBonus": DIA_PAGO_BONUS, "tramosConf": TRAMOS_CONF, "tramosEnt": TRAMOS_ENT}}
+                        "diaPagoBonus": DIA_PAGO_BONUS, "diaCorteHoras": DIA_CORTE_HORAS, "tramosConf": TRAMOS_CONF, "tramosEnt": TRAMOS_ENT}}
     put("crm:sistema:nomina", valor, dry)
     print(json.dumps({"ok": True, "meses": {m: {p: v["total"] for p, v in x["personas"].items()} for m, x in meses.items()},
                       "carritos": len(mapa), "dry": dry}, ensure_ascii=False))

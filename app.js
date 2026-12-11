@@ -1057,10 +1057,11 @@ function nominaView() {
   const pers = Object.entries(M.personas || {});
   const hm = h => `${Math.floor(n(h))}:${String(Math.round((n(h) % 1) * 60)).padStart(2, "0")} h`;
   const tot = k => pers.reduce((a, [, p]) => a + n(p[k]), 0);
+  const PH = M.periodoHoras, perH = PH ? `horas del ${fdate(PH.desde)} al ${fdate(PH.hasta)}` : "horas del mes";
   return `<div class="toolbar"><select id="nom-mes">${meses.map(k => `<option value="${k}" ${k === mes ? "selected" : ""}>${nomMes(k)}</option>`).join("")}</select>
-    <span class="hint">${M.enCurso ? "Mes en curso: las cifras van cambiando." : M.provisional ? "Bonus provisional hasta que se cierren las entregas." : "Mes cerrado."} Horas del Sheet de registro · confirmación, entrega y neto de Beeping${N.beepingHasta ? ` (datos hasta ${fdate(N.beepingHasta)})` : ""}.</span></div>
+    <span class="hint">${PH ? `Horas: del ${fdate(PH.desde)} al ${fdate(PH.hasta)}${M.horasEnCurso ? " (periodo en curso)" : ""}. Bonus y carritos: mes natural. ` : ""}${M.enCurso ? "Mes en curso: las cifras van cambiando." : M.provisional ? "Bonus provisional hasta que se cierren las entregas." : "Mes cerrado."} Horas del Sheet de registro · confirmación, entrega y neto de Beeping${N.beepingHasta ? ` (datos hasta ${fdate(N.beepingHasta)})` : ""}.</span></div>
   <div class="grid">
-    ${pers.map(([nom, p]) => kpi(nom, eur(p.total), `${hm(p.horas)}${p.dias != null ? ` en ${p.dias} días` : ""} = ${eur(p.pagoHoras)} · carritos ${eur(p.carritos)} · bonus ${eur(p.bonus)}`)).join("")}
+    ${pers.map(([nom, p]) => kpi(nom, eur(p.total), `${perH}: ${hm(p.horas)}${p.dias != null ? ` en ${p.dias} días` : ""} = ${eur(p.pagoHoras)} · carritos ${eur(p.carritos)} · bonus ${eur(p.bonus)}`)).join("")}
     ${kpi("Total equipo", eur(tot("total")), `Horas ${eur(tot("pagoHoras"))} el ${fdate(M.pagoHorasFecha)} · bonus y carritos ${eur(tot("bonus") + tot("carritos"))} el ${fdate(M.pagoBonusFecha)}`)}
   </div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
@@ -1079,7 +1080,7 @@ function nominaView() {
     { k: "conf", label: "% Conf.", h: r => pct(r.m.beeping.pConf) }, { k: "ent", label: "% Entrega", h: r => pct(r.m.beeping.pEnt) },
     { k: "neto", label: "Neto", h: r => eur(n(r.m.beeping.beneficio)) }, { k: "bote", label: "Bonus", h: r => `${Math.round((r.m.pctConf + r.m.pctEnt) * 100)} % · ${eur(r.m.bote)}` },
     { k: "car", label: "Carritos", num: 1, v: r => r.m.carritosEntregados }], meses.map(k => ({ mes: k, m: N.meses[k] })))}
-  <div class="hint" style="margin-top:8px">Reglas: ${eur(R.precioHora)}/hora (se paga el día ${R.diaPagoHoras}) · ${eur(R.precioCarrito)} por carrito recuperado y entregado · bonus sobre el neto mensual de Beeping por confirmación (${tr(R.tramosConf)}) y por entrega (${tr(R.tramosEnt)}), a partes iguales; bonus y carritos se pagan el día ${R.diaPagoBonus}. Los dos pagos aparecen en 💸 Gastos con su aviso 4 días antes. Actualizado ${new Date(N.fecha).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}.</div>`;
+  <div class="hint" style="margin-top:8px">Reglas: ${eur(R.precioHora)}/hora (periodo del ${R.diaCorteHoras || 12} al ${(R.diaCorteHoras || 12) - 1} del mes siguiente; se paga el día ${R.diaPagoHoras}) · ${eur(R.precioCarrito)} por carrito recuperado y entregado · bonus sobre el neto mensual de Beeping por confirmación (${tr(R.tramosConf)}) y por entrega (${tr(R.tramosEnt)}), a partes iguales; bonus y carritos se pagan el día ${R.diaPagoBonus}. Los dos pagos aparecen en 💸 Gastos con su aviso 4 días antes. Actualizado ${new Date(N.fecha).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}.</div>`;
 }
 views.logistica = () => {
   const nPend = db.notas.filter(x => x.tipo === "Duda para Cristian" && !x.respuesta).length;

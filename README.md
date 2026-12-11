@@ -87,7 +87,7 @@ Recordatorios: aparecen en Panel → Hoy y el agente programado «Recordatorio d
 
 ## 💶 Nómina del equipo logístico (solo Cristian)
 
-Pestaña **Equipo logístico → Nómina** (oculta en el panel del equipo). El agente «Nómina equipo» lee cada mañana el Sheet de horas y la pestaña Carritos recuperados de PEDIDOS E INCIDENCIAS, y ejecuta `scripts/nomina_sync.py horas.txt pedidos.txt`:
+Pestaña **Equipo logístico → Nómina** (oculta en el panel del equipo). El agente «Nómina equipo» lee cada mañana el Sheet de horas y la pestaña Carritos recuperados de PEDIDOS E INCIDENCIAS, y ejecuta `scripts/nomina_sync.py horas.xlsx pedidos.txt` (el Sheet de horas exportado a Excel; las horas se suman del día 12 de un mes al 11 del siguiente y se pagan el 12):
 - 3 €/hora → pago el día 12 del mes siguiente.
 - 0,50 € por carrito recuperado que pasa a ENTREGADO (cuenta en el mes en que se ve entregado), a partes iguales.
 - Bonus sobre el neto mensual de Beeping: confirmación ≥ 80 % → 5 %, ≥ 88 % → 10 %; entrega ≥ 80 % → 5 %, ≥ 85 % → 10 %; a partes iguales. Bonus y carritos → pago el día 25 del mes siguiente.
