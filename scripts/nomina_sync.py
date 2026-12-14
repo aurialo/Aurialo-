@@ -102,7 +102,7 @@ def parse_horas_xlsx(path):
     """Suma las filas diarias de cada pestaña «<Mes> <aa> <Persona>» por periodo 12→11."""
     import openpyxl
     from datetime import timedelta, time as dtime
-    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    wb = openpyxl.load_workbook(path, data_only=True)
     out = {}
     for ws in wb.worksheets:
         filas = ws.iter_rows(values_only=True)
