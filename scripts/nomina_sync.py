@@ -108,8 +108,10 @@ def parse_horas_xlsx(path):
         filas = ws.iter_rows(values_only=True)
         cab = next(filas, None)
         m = re.match(r"Registro diario de (\w+),", str((cab or [None])[0] or ""))
-        if not m: continue
-        persona = m.group(1)
+        # si alguien borra el título de la pestaña, la persona sale del nombre de la pestaña («Nov 26 Florencia»)
+        t = re.match(r"^\w{3} \d{2} (\w+)$", ws.title.strip())
+        persona = m.group(1) if m else (t.group(1) if t and t.group(1) in EQUIPO else None)
+        if not persona: continue
         for r in filas:
             if not r or not isinstance(r[0], datetime) or len(r) < 7: continue
             h = r[6]
