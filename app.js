@@ -346,6 +346,8 @@ function panelHoy() {
   gasVenc.forEach(x => urg.push(["bad", `💸 ${esc(x.g.concepto)} ${eur(n(x.g.importe))}: vencido, márcalo como pagado`, "#gastos"]));
   gasAviso.filter(x => x.d >= 0).forEach(x => urg.push([x.d <= 1 ? "bad" : "warn", `💸 ${esc(x.g.concepto)} ${eur(n(x.g.importe))} se cobra ${x.d === 0 ? "hoy" : x.d === 1 ? "mañana" : `en ${x.d} días`}`, "#gastos"]));
   if (inc && inc.sinGestionar) urg.push([inc.sinGestionar > 5 ? "bad" : "warn", `🚚 ${inc.sinGestionar} incidencias de Beeping sin gestionar${inc.masAntigua ? ` (la más antigua ${inc.masAntigua} d)` : ""}`, "#logistica"]);
+  { const S = !EQ && db.sistema.find(x => x.id === "stock"), hs = S && S.fecha ? (Date.now() - new Date(S.fecha)) / 36e5 : null;
+    if (hs != null && hs > 36) urg.push(["warn", `📦 El stock no se actualiza desde hace ${Math.floor(hs / 24)} días: probablemente ha caducado la sesión de Beeping en el navegador de Claude`, "#stock"]); }
   stA.filter(p => p.estado === "pedir ya").forEach(p => urg.push(["warn", `🏷️ Toca pedir <b>${esc(p.nombre)}</b>: ~${p.sugerido} uds`, "#stock"]));
   ppAlta.slice(0, 4).forEach(p => urg.push(["warn", `🧠 ${esc(prodName(p.producto))}: ${esc(p.titulo)}`, "#cerebro"]));
   if (dudas.length) urg.push(["warn", `💬 ${dudas.length} duda${dudas.length > 1 ? "s" : ""} del equipo sin responder`, "#panel-feedback"]);
